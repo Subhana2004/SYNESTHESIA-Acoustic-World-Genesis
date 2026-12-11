@@ -36,6 +36,19 @@ describe('pitch estimation', () => {
     expect(high.pitchHz as number).toBeGreaterThan(850)
     expect(high.pitchHz as number).toBeLessThan(910)
   })
+  it('resolves fractional periods across common sample rates', () => {
+    for (const rate of [44100, 48000]) {
+      for (const hz of [73.4, 137.3, 329.6, 997]) {
+        const result = estimatePitch(sine(hz, rate), rate)
+        expect(result.pitchHz).not.toBeNull()
+        expect(Math.abs((result.pitchHz as number) - hz)).toBeLessThan(hz * 0.005)
+      }
+    }
+  })
+  it('rejects invalid sample rates', () => {
+    expect(estimatePitch(sine(220), 0).pitchHz).toBeNull()
+    expect(estimatePitch(sine(220), NaN).pitchHz).toBeNull()
+  })
   it('does not invent pitch for silence', () => {
     expect(estimatePitch(new Float32Array(2048), 48000).pitchHz).toBeNull()
   })
