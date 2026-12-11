@@ -100,6 +100,23 @@ export function estimatePitch(samples: Float32Array, sampleRate: number): { pitc
   return { pitchHz: clamp(pitchHz, 65, 1000), confidence: clamp(center, 0, 1) }
 }
 
+// Byte analyser values represent logarithmic decibels, not linear magnitude.
+export function spectralTexture(spectrum: Uint8Array, sampleRate: number, minDb = -100, maxDb = -30) {
+  let total = 0, weighted = 0, bass = 0, mid = 0, treble = 0
+  for (let i = 0; i < spectrum.length; i++) {
+    if (spectrum[i] === 0) continue
+    const hz = i * sampleRate / (2 * spectrum.length)
+    const magnitude = 10 ** ((minDb + spectrum[i] / 255 * (maxDb - minDb)) / 20)
+    total += magnitude
+    weighted += hz * magnitude
+    if (hz < 250) bass += magnitude
+    else if (hz < 2000) mid += magnitude
+    else treble += magnitude
+  }
+  return total > 0 ? { centroid: weighted / total, bass: bass / total, mid: mid / total, treble: treble / total }
+    : { centroid: 0, bass: 0, mid: 0, treble: 0 }
+}
+
 export function extractFeatures(time: Float32Array, spectrum: Uint8Array, sampleRate: number, previousRms = 0, timestamp = performance.now()): AcousticFeatures {
   let sum = 0
   for (let i = 0; i < time.length; i++) sum += time[i] * time[i]
