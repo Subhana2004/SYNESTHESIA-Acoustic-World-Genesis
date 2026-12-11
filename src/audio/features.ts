@@ -41,6 +41,7 @@ export function mapAtmosphere(f: AcousticFeatures): AtmosphereControls {
 }
 
 export function estimatePitch(samples: Float32Array, sampleRate: number): { pitchHz: number | null; confidence: number } {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) return { pitchHz: null, confidence: 0 }
   // A 2x decimation keeps the 65–1000 Hz pitch band intact while reducing
   // the quadratic autocorrelation work by roughly four times.
   const stride = 2
@@ -54,8 +55,8 @@ export function estimatePitch(samples: Float32Array, sampleRate: number): { pitc
   for (let i = 0; i < n; i++) energy += (samples[i * stride] - mean) ** 2
   if (energy / n < 0.00002) return { pitchHz: null, confidence: 0 }
 
-  const minLag = Math.max(2, Math.floor(effectiveRate / 1000))
-  const maxLag = Math.min(Math.floor(effectiveRate / 65), Math.floor(n / 2))
+  const minLag = Math.max(2, Math.floor(effectiveRate / 1000) - 1)
+  const maxLag = Math.min(Math.ceil(effectiveRate / 65) + 1, Math.floor(n / 2))
   let bestLag = -1
   let best = 0
   const correlations = new Float32Array(maxLag + 1)
@@ -68,8 +69,9 @@ export function estimatePitch(samples: Float32Array, sampleRate: number): { pitc
       left += a * a
       right += b * b
     }
-    const denom = Math.sqrt(left * right)
-    const corr = denom > 0 ? cross / denom : 0
+    // Normalized square difference (McLeod Pitch Method).
+    const denom = left + right
+    const corr = denom > 0 ? 2 * cross / denom : 0
     correlations[lag] = corr
     if (corr > best) best = corr
   }
@@ -84,7 +86,18 @@ export function estimatePitch(samples: Float32Array, sampleRate: number): { pitc
     }
   }
   if (bestLag < 0 || best < 0.72) return { pitchHz: null, confidence: clamp(best, 0, 1) }
-  return { pitchHz: effectiveRate / bestLag, confidence: clamp(correlations[bestLag], 0, 1) }
+  // Sub-sample peak interpolation reduces integer-lag quantization.
+  const center = correlations[bestLag]
+  let offset = 0
+  if (bestLag > minLag && bestLag < maxLag) {
+    const left = correlations[bestLag - 1]
+    const right = correlations[bestLag + 1]
+    const curvature = left - 2 * center + right
+    if (curvature < -1e-8) offset = clamp(0.5 * (left - right) / curvature, -0.5, 0.5)
+  }
+  const pitchHz = effectiveRate / (bestLag + offset)
+  if (pitchHz < 64 || pitchHz > 1001) return { pitchHz: null, confidence: 0 }
+  return { pitchHz: clamp(pitchHz, 65, 1000), confidence: clamp(center, 0, 1) }
 }
 
 export function extractFeatures(time: Float32Array, spectrum: Uint8Array, sampleRate: number, previousRms = 0, timestamp = performance.now()): AcousticFeatures {
