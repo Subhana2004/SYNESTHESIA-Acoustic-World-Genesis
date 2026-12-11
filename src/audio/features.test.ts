@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimatePitch, mapAcoustics, mapAtmosphere, type AcousticFeatures } from './features'
+import { estimatePitch, spectralTexture, mapAcoustics, mapAtmosphere, type AcousticFeatures } from './features'
 
 function sine(frequency: number, sampleRate = 48000, size = 2048): Float32Array {
   return Float32Array.from({ length: size }, (_, i) => Math.sin(2 * Math.PI * frequency * i / sampleRate) * 0.5)
@@ -96,5 +96,19 @@ describe('atmosphere mapping', () => {
     expect(controls.onsetPulse).toBe(0)
     expect(controls.energy).toBe(0)
     expect(controls.pitchTone).toBe(0.35)
+  })
+})
+
+describe('spectral texture', () => {
+  it('distinguishes equal-level low and high frequency bins', () => {
+    const low = new Uint8Array(1024), high = new Uint8Array(1024)
+    low[4] = 200
+    high[200] = 200
+    expect(spectralTexture(low, 48000).bass).toBe(1)
+    expect(spectralTexture(high, 48000).treble).toBe(1)
+    expect(spectralTexture(high, 48000).centroid).toBeGreaterThan(spectralTexture(low, 48000).centroid)
+  })
+  it('returns zero for an empty spectrum', () => {
+    expect(spectralTexture(new Uint8Array(1024), 48000)).toEqual({ centroid: 0, bass: 0, mid: 0, treble: 0 })
   })
 })
